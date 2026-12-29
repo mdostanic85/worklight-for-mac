@@ -13,6 +13,8 @@
 3. Open it. The first time, your Mac says that it can't check the app. Click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You do this only once.
 4. Follow the screens. Worklight finds your company, tools, projects and Discord chats. You check them and click.
 
+**Updates:** Worklight says when a new version is ready. Click **Update**, and it installs and opens again by itself. You can also look in Gear > **General**.
+
 Your first brief starts by itself. It is the longest one, so give it some time.
 
 **You need:** a Mac with macOS 15 or newer (Apple silicon or Intel), and a paid Claude account (your company's is best). Worklight installs Claude Code for you.
@@ -34,6 +36,7 @@ Open a task and click **Work on this ticket**. Claude reads everything about it,
 | Discord was not read | Open Chrome, sign in to Discord, then click **Sync** |
 | Wrong project or chat | Gear > **Projects** or **Sources** |
 | Figma says that a limit is reached | Figma allows few calls on its free plan. Use a file in a paid team |
+| The update did not finish | Download the app again, as in step 1. Your settings stay |
 | Anything else | [Write an issue](https://github.com/mdostanic85/worklight-for-mac/issues/new) and add a picture |
 
 ## Good to know

@@ -46,6 +46,7 @@ struct Desk: View {
     @ViewBuilder private var page: some View {
         if store.loading { Empty(text: store.L("If macOS asks, allow access to your Documents folder. Your brief is there.", "Ako macOS pita, dozvoli pristup Documents folderu. Tamo je tvoj brief.")) }
         ProblemCard()
+        UpdateCard()
         if store.en == nil, Config.own, !store.loading { FirstBrief(working: store.reader != nil) } else {
         switch store.page {
         case .today: if store.span == .history { HistoryPage(day: store.shownDay).id(store.shownDay) } else { TodayPage().id(store.week) }
@@ -187,7 +188,8 @@ struct SyncRing: View {
         .help(job != nil ? store.L("Stop the sync", "Zaustavi sinhronizaciju") : store.L("Last sync: \(stamp). Click to read your sources again.", "Poslednja sinhronizacija: \(stamp). Klikni da se izvori ponovo pročitaju."))
         .accessibilityLabel(job != nil ? store.L("Stop the sync", "Zaustavi sinhronizaciju") : store.isOld ? store.L("Make today's brief", "Napravi brief") : store.L("Sync now", "Sinhronizuj sada")).accessibilityValue(store.L("Last sync \(stamp)", "Poslednji put \(stamp)"))
         .overlay(alignment: .leading) { hint(job, fresh, ready).fixedSize(horizontal: false, vertical: true).frame(width: wide ? 230 : 116, alignment: .leading).offset(x: 108).allowsHitTesting(false) }
-        .overlay(alignment: .top) { SyncCard(job: job).fixedSize().offset(y: 104) }
+        // The progress stands in the right column, so it never covers a task. The settings have no such column, and there only a question or the end shows here.
+        .overlay(alignment: .top) { if store.page == .settings { SyncCard(job: job?.ask == nil ? nil : job).fixedSize().offset(y: 104) } }
         .task(id: store.banner) {
             guard let b = store.banner else { return }
             AccessibilityNotification.Announcement(b.title + ". " + b.text).post()
@@ -209,10 +211,11 @@ struct SyncRing: View {
     private var stamp: String { guard let d = last else { return "–" }; return Calendar.current.isDateInToday(d) ? Self.clock.string(from: d) : d.formatted(.dateTime.day().month(.abbreviated)) }
 }
 
-/// A small card under the ring while a sync runs: what Claude does now, which sources are read, and how long it takes.
-/// It has the ring's colours: every source that is read lights up like the marks above it.
+/// While a sync runs: what Claude does now, which sources are read, and how long it takes. It is the first thing in the right column, small and still.
+/// It has the ring's colours: every source that is read lights up like the marks in the ring. In the settings it is a card under the ring.
 struct SyncCard: View {
     var job: Job?
+    var aside = false
     @Environment(\.measures) private var m
     @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
@@ -230,10 +233,10 @@ struct SyncCard: View {
                         }
                         HStack(spacing: 0) { ForEach(Array(job.lines.enumerated()), id: \.element.id) { i, l in if i > 0 { Spacer(minLength: 0) }; dot(l, Double(i) / 7) } }
                         if job.ask != nil { Button(store.L("Answer", "Odgovori")) { withAnimation(.smooth(duration: 0.119)) { store.openQuestion(job) } }.buttonStyle(.link2) }
-                        else { Text(s < 600 ? store.L("Claude collects everything, so the brief is right.\nIt usually takes 5 to 10 minutes.", "Claude prikuplja sve podatke, da brief bude tačan.\nObično traje 5 do 10 minuta.") : store.L("It takes a bit longer than usual. Claude is still collecting your data.", "Traje malo duže nego obično. Claude još prikuplja podatke.")).font(F.text(13)).foregroundStyle(C.mist).fixedSize(horizontal: false, vertical: true) }
+                        else { Text(s < 600 ? store.L("It usually takes 5 to 10 minutes.", "Obično traje 5 do 10 minuta.") : store.L("It takes a bit longer than usual. Claude is still collecting your data.", "Traje malo duže nego obično. Claude još prikuplja podatke.")).font(F.text(13)).foregroundStyle(C.mist).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
-                .overlay(WorkLight(shape: .edge(28), on: job.ask == nil, still: still).allowsHitTesting(false))
+                .overlay { if !aside { WorkLight(shape: .edge(28), on: job.ask == nil, still: still).allowsHitTesting(false) } }
                 .transition(.scale(scale: 0.7, anchor: .top).combined(with: .opacity))
             } else if let b = store.banner {
                 card { HStack(spacing: 12) { Mark(mark: .done, size: 24); VStack(alignment: .leading, spacing: 4) { Text(b.title).font(F.head(17, .semibold)).foregroundStyle(C.ink); Text(b.text).font(F.text(13)).foregroundStyle(C.mist) }; Spacer(minLength: 0) } }
@@ -243,7 +246,11 @@ struct SyncCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View { VStack(alignment: .leading, spacing: 13) { content() }.padding(.horizontal, 22).padding(.vertical, 17).frame(width: m.wide ? 370 : 340, alignment: .leading).glass(28, .float) }
+    @ViewBuilder private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
+        let v = VStack(alignment: .leading, spacing: 13) { content() }
+        if aside { v.padding(.horizontal, m.wide ? 32 : 24).padding(.vertical, 20).frame(maxWidth: .infinity, alignment: .leading).glass(32, .soft) }
+        else { v.padding(.horizontal, 22).padding(.vertical, 17).frame(width: m.wide ? 370 : 340, alignment: .leading).glass(28, .float) }
+    }
 
     /// What happens now, in a few words. When only a few sources are left, their names say what the sync waits for.
     private func now(_ j: Job) -> String {

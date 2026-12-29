@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The page before there is any brief. The card under the ring shows what is read now, so here stands only what the person needs to know.
+/// The page before there is any brief. The right column shows what is read now, so here stands only what the person needs to know.
 struct FirstBrief: View {
     var working: Bool
     @Environment(Store.self) private var store
@@ -13,6 +13,6 @@ struct FirstBrief: View {
             }
             if !working { Button("Make my first brief") { store.read(.build) }.buttonStyle(GlassButton(look: .ice, height: 52, side: 28)) }
         }
-        .padding(m.pad).padding(.top, working ? 60 : 0).frame(maxWidth: .infinity, alignment: .leading).glass(36).appear(.grow)
+        .padding(m.pad).frame(maxWidth: .infinity, alignment: .leading).glass(36).appear(.grow)
     }
 }

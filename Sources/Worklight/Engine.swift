@@ -67,10 +67,19 @@ extension Store {
         return "The app checked data.js and found this:\n" + p.map { "- " + $0 }.joined(separator: "\n") + "\nFix it in data.js, and give the whole structured result again, with everything from before."
     }
 
+    /// Chrome cannot hold a whole server at once.
+    private var rounds: String { Profile.current.picked.count > 12 ? " There are many, so open them in rounds of at most 12 together: read them, close all of them but one empty tab, and open the next 12." : "" }
+    private func addresses(_ l: [Profile.Chat]) -> String { l.map { "      \($0.url): \($0.kind == .channel ? "#\($0.name)" + ($0.server.map { " in \($0)" } ?? "") : "one-to-one chat with \($0.name)")" }.joined(separator: "\n") }
+    /// On the first Mac the rules of the skill name the usual chats. These come on top.
+    var alsoPicked: String {
+        let l = Profile.current.picked
+        return l.isEmpty ? "" : "- \(Config.me) also ticked these chats in the app. Read them in every sync and brief too. They count as allowed, also when another rule names only some chats.\(rounds)\n" + addresses(l) + "\n"
+    }
+
     /// The chats that the person picked. Nothing else on Discord is ever opened.
     var pickedPlaces: String {
         let l = Profile.current.picked
         guard !l.isEmpty else { return "- Discord: the person picked no chat, so do not open Discord." }
-        return "- The only Discord chats you may open. \(Config.me) picked them. Never open another one, also not when a link points to it. After you open one, check that its name is the right one before you read.\n" + l.map { "      \($0.url): \($0.kind == .channel ? "#\($0.name)" + ($0.server.map { " in \($0)" } ?? "") : "one-to-one chat with \($0.name)")" }.joined(separator: "\n")
+        return "- The only Discord chats you may open. \(Config.me) picked them. Never open another one, also not when a link points to it. After you open one, check that its name is the right one before you read.\(rounds)\n" + addresses(l)
     }
 }

@@ -6,6 +6,8 @@ struct Profile: Codable, Equatable {
     struct Chat: Codable, Hashable, Identifiable {
         enum Kind: String, Codable { case channel, person }
         var kind: Kind, name: String, url: String, server: String? = nil, on = false
+        /// The category of a channel, as Discord shows it.
+        var group: String? = nil
         /// Why the app suggests it. Empty when it only stands in the list.
         var why: String? = nil
         /// The person added it by hand.
@@ -79,6 +81,9 @@ enum Suggest {
         return nil
     }
 
+    /// Which suggestions are ticked from the start: the person's own project and role, the channel for everybody, and the people from their work. The rest is only offered.
+    static func sure(_ why: String?, _ kind: Profile.Chat.Kind) -> Bool { why.map { kind == .person || $0.hasPrefix("Your ") || $0 == "Messages for the whole team" } ?? false }
+
     /// The company's own server. A company can have more than one, so the closest name wins.
     static func server(_ names: [String], _ company: String) -> String? {
         let c = plain(company)
@@ -94,7 +99,7 @@ enum Suggest {
         let mine: [String] = switch role { case .design: ["design", "ux", "ui", "figma"]; case .development: ["dev", "engineering", "backend", "frontend", "development"]; case .product, .project: ["product", "pm", "planning", "roadmap"]; case .qa: ["qa", "testing", "bugs"]; case .lead: ["leads", "management"]; default: [] }
         if !parts.isDisjoint(with: mine) || mine.contains(where: { $0.count > 3 && n.contains($0) }) { return "Your role" }
         if parts.contains("general") || n == "general" || n.hasSuffix("general") { return "Messages for the whole team" }
-        if parts.contains("team") { return "Messages for the team" }
+        if parts.contains("team"), !parts.contains("building") { return "Messages for the team" }
         return parts.contains("announcements") || parts.contains("announcement") ? "News for the whole team" : nil
     }
 }

@@ -86,6 +86,12 @@ import SwiftUI
         case "trypreview": // folder|command|address
             let p = v.components(separatedBy: "|"), l = p.count == 3 ? LocalPreview(folder: p[0], command: p[1], url: p[2]) : nil
             Task { let ok = await l?.open(); try? "\(String(describing: ok))".write(to: Config.support.appendingPathComponent("preview.txt"), atomically: true, encoding: .utf8) }
+        case "update": // "look", "install", "later" or one of the states, without GitHub
+            let u = Updater.shared
+            switch v { case "look": Task { await u.look(asked: true) }; case "install": u.install(); case "later": u.postpone()
+            case "ready": u.found = .init(version: "9.9", file: URL(string: Release.page)!, sha256: ""); u.step = .idle
+            case "loading": u.step = .loading; case "waiting": u.step = .waiting; case "failed": u.step = .failed(.noRight); default: u.found = nil; u.step = .newest }
+        case "chats": s.showChats = v != "off"
         case "leavecomments": if let j = s.openWork { s.leaveComments(j) }
         case "commentlog": if let t = s.openWork?.task { try? "\(t.comments) \(t.waiting) \(t.state)".write(to: Config.support.appendingPathComponent("comments.txt"), atomically: true, encoding: .utf8) }
         case "workstop": if let j = s.openWork { s.stop(j) }

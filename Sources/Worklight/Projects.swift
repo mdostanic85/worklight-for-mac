@@ -337,7 +337,7 @@ private struct ProjectRow: View {
         let book = store.projects, on = book.shows(p), alone = on && book.mine.filter(book.shows).count == 1, sure = p.mine
         HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(p.name).font(F.head(17, .semibold)).foregroundStyle(C.ink)
+                HStack(alignment: .firstTextBaseline, spacing: 10) { Text(p.name).font(F.head(17, .semibold)).foregroundStyle(C.ink); state }
                 Text(store.sr ? p.what_sr ?? p.what : p.what).font(F.text(14)).foregroundStyle(C.mist)
                 if p.open { Text(store.sr ? p.doubt_sr ?? p.doubt ?? "" : p.doubt ?? "").font(F.text(14)).foregroundStyle(C.amber) }
                 Text(p.answer == false ? store.L("You said that this is not your project.", "Označeno je da ovo nije tvoj projekat.") : store.L("Your work shows in: ", "Tvoj rad se vidi u: ") + p.proof.map(\.source).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")).font(F.text(13)).foregroundStyle(C.mist.opacity(0.8))
@@ -352,12 +352,12 @@ private struct ProjectRow: View {
             .opacity(sure || p.open ? 1 : 0.6).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 if p.open {
-                    Button(store.L("It is mine", "Moj je")) { store.choose { $0.answer(p, true) } }.buttonStyle(.frost)
-                    Button(store.L("Not mine", "Nije moj")) { store.choose { $0.answer(p, false) } }.buttonStyle(.quiet)
+                    Button(store.L("Yes", "Da")) { store.choose { $0.answer(p, true) } }.buttonStyle(.frost).accessibilityLabel(store.L("Yes, \(p.name) is my project", "Da, \(p.name) je moj projekat"))
+                    Button(store.L("No", "Ne")) { store.choose { $0.answer(p, false) } }.buttonStyle(.frost).accessibilityLabel(store.L("No, \(p.name) is not my project", "Ne, \(p.name) nije moj projekat"))
                 } else if p.answer == false {
-                    Button(store.L("It is mine", "Moj je")) { store.choose { $0.answer(p, true) } }.buttonStyle(.quiet)
+                    Button(store.L("Add it back", "Vrati ga")) { store.choose { $0.answer(p, true) } }.buttonStyle(.link2)
                 } else {
-                    Button(store.L("Not mine", "Nije moj")) { store.choose { $0.answer(p, false) } }.buttonStyle(.quiet)
+                    Button(store.L("Remove", "Ukloni")) { store.choose { $0.answer(p, false) } }.buttonStyle(.link2).padding(.trailing, book.ready && book.mine.count > 1 ? 6 : 0).help(store.L("Take it off your list. You can add it back.", "Skini ga sa svoje liste. Možeš da ga vratiš."))
                     if book.ready, book.mine.count > 1 {
                         Toggle(p.name, isOn: Binding(get: { on }, set: { _ in store.choose { $0.toggle(p) } })).labelsHidden().toggleStyle(Switch()).disabled(alone).help(alone ? store.L("One project always stays on", "Jedan projekat uvek ostaje uključen") : "")
                     }
@@ -366,6 +366,14 @@ private struct ProjectRow: View {
         }
         .padding(.vertical, 14)
     }
+
+    /// Whose it is stands beside the name, as a fact. The buttons on the right only say what a click does.
+    @ViewBuilder private var state: some View {
+        if p.open { word(store.L("Is this your project?", "Da li je ovo tvoj projekat?"), C.amber) }
+        else if p.answer == false { word(store.L("Not yours", "Nije tvoj"), C.mist) }
+        else { HStack(spacing: 5) { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).accessibilityHidden(true); Text(store.L("Yours", "Tvoj")).font(F.head(14, .semibold)) }.foregroundStyle(C.mint).fixedSize() }
+    }
+    private func word(_ t: String, _ c: Color) -> some View { Text(t).font(F.head(14, .semibold)).foregroundStyle(c).fixedSize() }
 }
 
 /// "Yes, this is right". It waits until every question in the list has an answer.

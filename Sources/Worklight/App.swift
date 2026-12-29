@@ -30,7 +30,11 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         MainActor.assumeIsolated { TestRemote.start() }
         #endif
     }
-    func applicationDidFinishLaunching(_ n: Notification) { if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self } }
+    func applicationDidFinishLaunching(_ n: Notification) { if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
+        #if !DEBUG
+        MainActor.assumeIsolated { Updater.shared.start() }
+        #endif
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ n: Notification) { MainActor.assumeIsolated { LocalPreview.stopAll() } }

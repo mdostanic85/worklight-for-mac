@@ -61,6 +61,8 @@ final class Store {
     var explain: Explanation?
     /// The window with everybody who is away.
     var showAway = false
+    /// The window with the Discord chats.
+    var showChats = false
     var loading = true
     var noAccess = false
     var discordLogin = false
@@ -521,8 +523,8 @@ final class Store {
         for n in (b.decisions?.items ?? []) + (b.checks?.items ?? []) + (b.later?.items ?? []) { add(n.link?.url, n.link?.label ?? n.title) }
         for l in b.daily?.facts ?? [] { add(l.url, l.label) }
         for p in b.strategy?.items?.items ?? [] { for l in p.evidence ?? [] { add(l.url, l.label) }; for r in p.results ?? [] { add(r.url, r.label) } }
-        guard !found.isEmpty else { return "" }
-        return "- Discord addresses from today's brief, with what they are about. For a chat that is not here, open https://discord.com/channels/@me in a new tab and find the person's link with read_page.\n" + found.map { "      \($0.url): " + $0.about.joined(separator: "; ") }.joined(separator: "\n")
+        guard !found.isEmpty else { return alsoPicked }
+        return alsoPicked + "- Discord addresses from today's brief, with what they are about. For a chat that is not here, open https://discord.com/channels/@me in a new tab and find the person's link with read_page.\n" + found.map { "      \($0.url): " + $0.about.joined(separator: "; ") }.joined(separator: "\n")
     }
 
     /// Today's brief as short text, with what is finished, ticked or moved in this app.

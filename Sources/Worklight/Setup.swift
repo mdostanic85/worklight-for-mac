@@ -25,11 +25,11 @@ struct Setup: View {
                 Spacer()
                 SetupSteps(at: [.open, .browser, .personal, .plan].contains(step) ? 0 : [.company, .connect, .discord].contains(step) ? 1 : 2)
             }.frame(height: 48).padding(.top, 44).appear(.row, 0.1)
-            HStack(alignment: .center, spacing: 72) {
+            if step == .chats { chats.transition(.opacity) } else { HStack(alignment: .center, spacing: 72) {
                 VStack(alignment: .leading, spacing: 18) { left }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(spacing: 16) { right }.frame(width: 600)
             }
-            .id(step).transition(.opacity).frame(maxHeight: .infinity)
+            .id(step).transition(.opacity).frame(maxHeight: .infinity) }
         }
         .padding(.horizontal, 40).frame(maxWidth: 1280)
         .task { await begin() }
@@ -78,7 +78,8 @@ struct Setup: View {
     }
     private func afterCheck() {
         store.confirmProjects(); profile = Profile.current
-        if profile.skipped.contains("Discord") || discord.found.isEmpty { finish() } else { go(.chats) }
+        // Also when the list is still empty: that screen says why, and the first brief waits for the chats.
+        if profile.skipped.contains("Discord") { finish() } else { go(.chats) }
     }
     private func finish() {
         profile = Profile.current
@@ -130,11 +131,8 @@ struct Setup: View {
             buttons {
                 main("Yes, this is right", action: afterCheck).disabled(store.projectSearch != nil || store.projects.open)
             }
-            small(store.projects.open ? "Answer the open question first." : "You can change all of this later in Settings.")
-        case .chats:
-            title("Which chats may Claude read?"); text("Worklight suggests these from your projects and the people you work with. Tick or untick, and add what is missing.")
-            buttons { main("Make my first brief", action: finish); quiet("No Discord") { skipDiscord(); finish() } }
-            small("Only names were read so far. Claude never opens a chat that is not ticked.")
+            small(store.projects.open ? "First answer the question\(store.projects.found.first(where: \.open).map { " about \($0.name)" } ?? "")." : "You can change all of this later in Settings.")
+        case .chats: EmptyView() // it has the whole width
         }
     }
 
@@ -147,6 +145,21 @@ struct Setup: View {
         case .failed(let why): title("Discord did not open"); text(why + " Try again, or go on without it. You can add it later in Settings."); buttons { main("Try again") { discord.retry(company: profile.company) }; quiet("Skip Discord", action: skipDiscord) }
         default: title("Connecting Discord"); text("Worklight opens Discord in Chrome and lists your channels and people. It opens no chat."); buttons { quiet("Skip Discord", action: skipDiscord) }
         }
+    }
+
+    /// The list of chats needs room, so it has the whole width and all the height.
+    private var chats: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .bottom, spacing: 24) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Which chats may Claude read?").font(F.head(32)).kerning(-0.4).accessibilityAddTraits(.isHeader)
+                    Text("Only names were read so far. Claude never opens a chat that is not ticked.").font(F.text(16)).foregroundStyle(C.mist)
+                }
+                Spacer(minLength: 0)
+                quiet("No Discord") { skipDiscord(); finish() }; main("Make my first brief") { if Profile.current.picked.isEmpty { store.say("Tick a chat first, or click No Discord") } else { finish() } }
+            }
+            ChatPicker().padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 10).frame(maxWidth: .infinity, maxHeight: .infinity).glass(36).appear(.grow, 0.1)
+        }.padding(.top, 28).padding(.bottom, 32)
     }
 
     // MARK: right: what happens now
@@ -190,7 +203,7 @@ struct Setup: View {
         case .check:
             panel("Your projects") { ScrollView { ProjectList() }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).frame(maxHeight: 400).fixedSize(horizontal: false, vertical: true) }
             panel("Your day") { RoleRow(); line; MorningRow(); line; FolderRow() }
-        case .chats: panel { ChatPicker(small: false).padding(.vertical, 8) }
+        case .chats: EmptyView()
         }
     }
 
@@ -280,78 +293,5 @@ private struct MorningRow: View {
             VStack(alignment: .leading, spacing: 4) { Text("Brief ready from").font(F.head(17, .semibold)); Text("Monday to Friday, while Worklight is open").font(F.text(14)).foregroundStyle(C.mist) }
             Spacer(minLength: 0); TimeDropdown(title: "Time", minutes: $at)
         }.frame(minHeight: 70)
-    }
-}
-
-/// The Discord channels and people that Claude may read. The app suggests, the person decides. The same list stands in the settings.
-struct ChatPicker: View {
-    var small: Bool
-    @Environment(Store.self) private var store
-    @State private var list: [Profile.Chat] = []
-    @State private var kind = Profile.Chat.Kind.channel
-    @State private var all = false
-    @State private var link = ""
-    @State private var wrong = false
-    private var discord: DiscordSetup { .shared }
-
-    var body: some View {
-        let mine = list.filter { $0.kind == kind }, first = mine.filter { $0.why != nil || $0.on || $0.added == true }, shown = all || first.count < 4 ? mine : first
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Segments(items: [(.channel, "Channels", count(.channel)), (.person, "One to one", count(.person))], selection: $kind)
-                Spacer(minLength: 0)
-                if kind == .channel, discord.servers.count > 1 { Dropdown(title: "Server", items: discord.servers.map { .init(id: $0, label: $0) }, chosen: discord.server ?? "", label: "Choose a server", most: 18) { discord.look(at: $0) } }
-            }
-            if discord.step == .listing { HStack(spacing: 10) { Spinner(size: 18); Text("Listing the channels").font(F.text(15)).foregroundStyle(C.mist) }.frame(minHeight: 44) }
-            ScrollView {
-                VStack(spacing: 0) { ForEach(Array(shown.enumerated()), id: \.element.id) { i, c in if i > 0 { Rectangle().fill(C.line.opacity(0.12)).frame(height: 1) }; line(c) } }
-            }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.never).frame(maxHeight: small ? 260 : 340).fixedSize(horizontal: false, vertical: true)
-            if mine.isEmpty, discord.step != .listing { Text(kind == .channel ? "No channels yet. Paste the link to one." : "Nobody yet. Paste the link to a chat.").font(F.text(15)).foregroundStyle(C.mist) }
-            HStack(spacing: 12) {
-                if mine.count > first.count, first.count > 3 { Button(all ? "Show only suggestions" : "Show all \(mine.count)") { withAnimation(.morph) { all.toggle() } }.buttonStyle(.link2) }
-                if small { Button(discord.step == .opening || discord.step == .listing ? "Reading Discord" : "Refresh the list") { discord.start(company: Profile.current.company) }.buttonStyle(.link2) }
-            }
-            HStack(spacing: 12) {
-                TextField("Paste a Discord link to add a chat", text: $link).textFieldStyle(.plain).font(F.text(15)).padding(.horizontal, 18).frame(height: 44).background(Capsule().fill(.white.opacity(0.06))).onSubmit(add)
-                Button("Add", action: add).buttonStyle(.frost).disabled(link.isEmpty)
-            }
-            if wrong { Text("In Discord, right-click the chat and choose Copy Link. It starts with https://discord.com/channels/").font(F.text(14)).foregroundStyle(C.amber).fixedSize(horizontal: false, vertical: true) }
-        }
-        .onAppear(perform: load).onChange(of: discord.found) { load() }
-    }
-
-    private func count(_ k: Profile.Chat.Kind) -> String? { let n = list.filter { $0.kind == k && $0.on }.count; return n > 0 ? "\(n)" : nil }
-    private func line(_ c: Profile.Chat) -> some View {
-        Button { set(c) } label: {
-            HStack(spacing: 14) {
-                Tick(on: c.on, size: 24)
-                VStack(alignment: .leading, spacing: 2) { Text((c.kind == .channel ? "#" : "") + c.name).font(F.head(16, .semibold)).foregroundStyle(C.ink); if let w = c.why ?? (c.added == true ? "Added by you" : nil), !w.isEmpty { Text(w).font(F.text(14)).foregroundStyle(C.mist) } }
-                Spacer(minLength: 0)
-            }.frame(minHeight: 54)
-        }.buttonStyle(Bare()).accessibilityAddTraits(c.on ? .isSelected : [])
-    }
-    private func set(_ c: Profile.Chat) { if let i = list.firstIndex(where: { $0.id == c.id }) { withAnimation(.pop) { list[i].on.toggle() }; keep() } }
-    private func add() {
-        guard let m = link.firstMatch(of: #/^\s*https:\/\/(?:ptb\.|canary\.)?discord\.com\/channels\/(@me|\d+)\/(\d+)/#) else { wrong = true; return }
-        let url = "https://discord.com/channels/\(m.output.1)/\(m.output.2)", k: Profile.Chat.Kind = m.output.1 == "@me" ? .person : .channel
-        wrong = false; link = ""
-        withAnimation(.morph) { kind = k; if let i = list.firstIndex(where: { $0.url == url }) { list[i].on = true } else { list.insert(.init(kind: k, name: k == .channel ? "channel" : "Chat", url: url, on: true, added: true), at: 0) } }
-        keep()
-    }
-    /// The picks stay. What is new in Discord comes with a suggestion from the names alone.
-    private func load() {
-        let p = Profile.current, old = Dictionary(p.chats.map { ($0.url, $0) }) { a, _ in a }, people = (p.mates ?? []).map { ($0.name, $0.why) }
-        let new = discord.found.map { c in
-            var c = c; c.why = c.kind == .person ? Suggest.person(c.name, people) : Suggest.channel(c.name, store.projects.mine, p.role)
-            c.on = old[c.url]?.on ?? (c.why != nil); return c
-        }
-        let rest = p.chats.filter { c in !new.contains { $0.url == c.url } }
-        withAnimation(.morph) { list = (rest + new).enumerated().sorted { a, b in let x = a.element, y = b.element; let i = x.why != nil || x.on, j = y.why != nil || y.on; return i == j ? a.offset < b.offset : i }.map(\.element) }
-        if !discord.found.isEmpty { keep() }
-    }
-    private func keep() {
-        Profile.current.chats = list
-        if list.contains(where: \.on) { Profile.current.skipped.removeAll { $0 == "Discord" } }
-        Profile.current.save()
     }
 }

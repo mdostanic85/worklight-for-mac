@@ -275,15 +275,21 @@ enum Policy {
         let parts = tool.components(separatedBy: "__")
         let name = parts.last ?? tool, server = (parts.count > 1 ? parts[1] : "").replacingOccurrences(of: "claude_ai_", with: "").replacingOccurrences(of: "_", with: " ")
         if tool.contains("claude-in-chrome") { return chrome(name, input) }
-        if tool.contains("posthog") {
-            let command = ((input["command"] as? String) ?? "").lowercased()
-            let writes = ["create", "update", "delete", "destroy", "patch", "enable", "disable", "archive", "merge", "send", "launch", "pause", "resume", "agent-feedback"]
-            return writes.contains { command.contains($0) } ? .ask("Use PostHog: \(command.prefix(160))") : .allow
-        }
+        // Added in Claude Code it is "posthog", from the Claude account it is "claude_ai_PostHog".
+        if server.lowercased().contains("posthog"), name == "exec" { return posthog((input["command"] as? String) ?? "") }
         if server == "figma-console" { return figma(name, input) }
         if safeNames.contains(name) { return .allow }
         let first = name.prefix { $0.isLowercase }.lowercased()
         return readVerbs.contains(first) ? .allow : .ask("Use \(server): \(name)")
+    }
+
+    /// PostHog has one tool, and its command says what it does: `call insight-delete {...}`. Only the name of the tool counts, because a query may have words like created_at in it.
+    static func posthog(_ command: String) -> Decision {
+        let c = command.lowercased().trimmingCharacters(in: .whitespacesAndNewlines), words = c.prefix { $0 != "{" }.split { !$0.isLetter }.map(String.init)
+        guard let first = words.first else { return .ask("Use PostHog") }
+        if ["tools", "search", "info", "schema"].contains(first) { return .allow }
+        let writes: Set = ["create", "update", "delete", "destroy", "patch", "enable", "disable", "archive", "unarchive", "merge", "send", "launch", "pause", "resume", "feedback", "add", "remove", "set", "reset", "start", "stop", "end", "ship", "run", "invite", "assign", "publish", "submit", "duplicate", "copy", "move", "restore", "cancel", "materialize", "upload", "import"]
+        return first == "call" && words.count > 1 && writes.isDisjoint(with: words) ? .allow : .ask("Use PostHog: \(c.prefix(160))")
     }
 
     /// Figma Console names its tools figma_get_..., figma_set_... and so on. Only looking is free. figma_execute can change a file, so it asks.

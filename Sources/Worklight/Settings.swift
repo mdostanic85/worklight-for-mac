@@ -72,7 +72,7 @@ struct SettingsPage: View {
     private var onThisMac: some View {
         group(store.L("On this Mac", "Na ovom Macu"), 0.18) {
             row(check.chrome, "Discord", check.chrome ? store.L("Read in Chrome, in its own tabs. You stay signed in there.", "Čita se u Chrome-u, u posebnim tabovima. Ti tamo ostaješ prijavljen.") : store.L("Chrome is closed. The sync opens it by itself.", "Chrome je zatvoren. Sinhronizacija ga sama otvara.")) { Button(store.L("Open Discord", "Otvori Discord")) { Chrome.login() }.buttonStyle(.frost) }
-            if Config.own { line; ChatPicker(small: true).padding(.vertical, 12) }
+            line; ChatsRow()
             if check.figmaConsole { // an extra. Everybody else reads Figma through the connector in the Claude account.
                 line
                 row("Figma Desktop Bridge", store.L("Only for pictures from Figma. Comments and frames work without it. Run it in Figma under Plugins, Development.", "Samo za slike iz Figme. Komentari i frejmovi rade i bez njega. Pokreni ga u Figmi: Plugins, Development.")) { Button(store.L("Open Figma", "Otvori Figmu")) { FigmaApp.open() }.buttonStyle(.frost) }
@@ -110,7 +110,7 @@ struct SettingsPage: View {
             line
             toggle(store.L("Keep the background light still", "Zaustavi pokretno svetlo u pozadini"), nil, $still)
             line
-            row(store.L("Changes are saved at once", "Izmene se čuvaju odmah"), nil) { value(Self.version(store).trimmingCharacters(in: .whitespaces), C.mist) }
+            VersionRow()
         }
     }
 

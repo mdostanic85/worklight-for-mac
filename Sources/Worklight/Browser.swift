@@ -33,9 +33,12 @@ import Foundation
     private(set) var found: [Profile.Chat] = []
     private(set) var servers: [String] = []
     private(set) var server: String?
+    /// The closed categories are read after the list is on the screen already.
+    private(set) var deeper = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var serverRefs: [(name: String, ref: String)] = []
 
+    private static let turned = "turnedCategory"
     static let extensionID = "fcoeoabgfenejglbffodgkkbkcdhcgfn"
     static let store = URL(string: "https://chromewebstore.google.com/detail/claude/\(extensionID)")!
 
@@ -67,42 +70,113 @@ import Foundation
             if out > 2 { step = .signIn }
         }
         guard !Task.isCancelled else { return }
-        step = .listing
-        var list: [Profile.Chat] = []
-        for _ in 0..<6 { // the list of people comes a moment after the page
-            try? await Task.sleep(for: .seconds(1.5))
-            list = Self.people(in: await c.page(tab, all: false)); if !list.isEmpty { break }
+        step = .listing; found = []
+        var page = ""
+        for _ in 0..<8 { // the lists come a moment after the page
+            try? await Task.sleep(for: .seconds(1)); page = await c.page(tab, all: true); if !Self.people(in: page).isEmpty, !Self.servers(in: page).isEmpty { break }
         }
-        serverRefs = Self.servers(in: await c.page(tab, all: true)); servers = serverRefs.map(\.name)
+        serverRefs = Self.servers(in: page); servers = serverRefs.map(\.name)
         let mine = company.flatMap { n in Suggest.server(serverRefs.map(\.name), n) }.flatMap { n in serverRefs.first { $0.name == n } } ?? (serverRefs.count == 1 ? serverRefs.first : nil)
-        if let mine { server = mine.name; list += await channels(c, tab, mine) }
+        // The people who are on the screen come at once, then the channels, and the rest of the people at the end.
+        found = Self.people(in: page)
+        if let mine { server = mine.name; _ = await channels(c, tab, mine) }
+        guard !Task.isCancelled else { await c.shut(tab); return }
+        step = .done
+        if let server { await closed(c, tab, server) }
+        deeper = true
+        if !Task.isCancelled, await c.go(tab, "https://discord.com/channels/@me") { try? await Task.sleep(for: .seconds(2)); _ = await sweep(c, tab) { Self.people(in: $0) } }
+        deeper = false
         await c.shut(tab)
-        guard !Task.isCancelled else { return }
-        found = list; step = .done
     }
 
     /// The person works on another server than the one the app chose.
     func look(at name: String) {
         guard step == .done, server != name else { return }
+        work?.cancel()
         work = Task {
-            step = .listing; defer { step = .done }
+            step = .listing; defer { if step == .listing { step = .done } }
             guard let c = await ChromeLink.open() else { return }
             defer { c.close() }
             guard let tab = await c.newTab(), await c.go(tab, "https://discord.com/channels/@me") else { return }
             var refs: [(name: String, ref: String)] = []
             for _ in 0..<6 { try? await Task.sleep(for: .seconds(1.5)); refs = Self.servers(in: await c.page(tab, all: true)); if !refs.isEmpty { break } }
-            if let s = refs.first(where: { $0.name == name }) { let new = await channels(c, tab, s); server = name; found.removeAll { n in new.contains { $0.url == n.url } }; found += new }
+            if let s = refs.first(where: { $0.name == name }) { server = name; _ = await channels(c, tab, s); step = .done; await closed(c, tab, name) }
             await c.shut(tab)
         }
     }
 
+    /// The name of one chat that the person added by its link. Its page has the list with the name on the left.
+    func name(of url: String) async -> String? {
+        guard Browser.chrome != nil, Browser.running, let c = await ChromeLink.open() else { return nil }
+        defer { c.close() }
+        guard await c.here(), let tab = await c.newTab() else { return nil }
+        var out: String?
+        if await c.go(tab, url) {
+            for _ in 0..<8 where out == nil && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                let page = await c.page(tab, all: true)
+                out = (Self.channels(in: page, server: "") + Self.people(in: page)).first { $0.url == url }?.name
+            }
+        }
+        await c.shut(tab)
+        return out
+    }
+
     private func channels(_ c: ChromeLink, _ tab: Int, _ s: (name: String, ref: String)) async -> [Profile.Chat] {
         await c.click(tab, s.ref)
-        for _ in 0..<5 {
-            try? await Task.sleep(for: .seconds(1.5))
-            let l = Self.channels(in: await c.page(tab, all: false), server: s.name); if !l.isEmpty { return l }
+        for _ in 0..<6 {
+            try? await Task.sleep(for: .seconds(1))
+            if !Self.channels(in: await c.page(tab, all: true), server: s.name).isEmpty { break }
         }
-        return []
+        return await sweep(c, tab) { Self.channels(in: $0, server: s.name) }
+    }
+
+    /// Discord keeps only the part of a list in the page that is near the screen. So the list on the left is scrolled from the top to the end, and everything on the way counts.
+    private func sweep(_ c: ChromeLink, _ tab: Int, _ read: (String) -> [Profile.Chat]) async -> [Profile.Chat] {
+        for _ in 0..<3 { await c.scroll(tab, down: false, 10) }
+        var out: [Profile.Chat] = [], same = 0
+        for _ in 0..<40 where same < 2 && !Task.isCancelled {
+            let new = read(await c.page(tab, all: true)).filter { n in !out.contains { $0.url == n.url } }
+            same = new.isEmpty ? same + 1 : 0; out += new
+            // Every part shows at once, so nobody waits for the whole list.
+            found += new.filter { n in !found.contains { $0.url == n.url } }
+            await c.scroll(tab, down: true, 5); try? await Task.sleep(for: .milliseconds(150))
+        }
+        return out
+    }
+
+    /// A closed category hides its channels, except the ones with something new. Each category that shows only a few is opened, read, and put back as it was.
+    private func closed(_ c: ChromeLink, _ tab: Int, _ server: String) async {
+        deeper = true; defer { deeper = false }
+        var names: [String] = []
+        for _ in 0..<3 { await c.scroll(tab, down: false, 10) }
+        var same = 0
+        for _ in 0..<40 where same < 2 && !Task.isCancelled {
+            let new = Self.categories(in: await c.page(tab, all: true)).map(\.name).filter { !names.contains($0) }
+            same = new.isEmpty ? same + 1 : 0; names += new
+            await c.scroll(tab, down: true, 5); try? await Task.sleep(for: .milliseconds(200))
+        }
+        // The app was closed while a category was turned. It goes back first.
+        if let left = UserDefaults.standard.string(forKey: Self.turned), left.hasPrefix(server + "|") { _ = await toggle(c, tab, String(left.dropFirst(server.count + 1))); UserDefaults.standard.removeObject(forKey: Self.turned) }
+        for n in names where found.filter({ $0.server == server && $0.group == n }).count < 4 {
+            guard !Task.isCancelled else { break }
+            UserDefaults.standard.set(server + "|" + n, forKey: Self.turned)
+            guard await toggle(c, tab, n) else { UserDefaults.standard.removeObject(forKey: Self.turned); continue }
+            var new: [Profile.Chat] = []
+            for k in 0..<2 {
+                new += Self.channels(in: await c.page(tab, all: true), server: server).filter { x in !new.contains { $0.url == x.url } && !found.contains { $0.url == x.url } }
+                if k == 0, !new.isEmpty { await c.scroll(tab, down: true, 3); try? await Task.sleep(for: .milliseconds(200)) } else { break }
+            }
+            if await toggle(c, tab, n) { UserDefaults.standard.removeObject(forKey: Self.turned) } // also when the work was stopped in between
+            if !new.isEmpty { found += new }
+        }
+    }
+    private func toggle(_ c: ChromeLink, _ tab: Int, _ name: String) async -> Bool {
+        for k in 0..<12 {
+            if let r = Self.categories(in: await c.page(tab, all: true)).first(where: { $0.name == name })?.ref { await c.click(tab, r); try? await Task.sleep(for: .milliseconds(350)); return true }
+            await c.scroll(tab, down: k >= 6, k == 5 ? 10 : 6)
+        }
+        return false
     }
 
     private func connected() async -> Bool { guard let c = await ChromeLink.open() else { return false }; defer { c.close() }; return await c.here() }
@@ -158,12 +232,17 @@ import Foundation
         page.matches(of: #/link "([^"\n]+?) \(direct message\)[^"\n]*" \[ref_\d+\] href="(?:https:\/\/discord\.com)?(\/channels\/@me\/\d+)"/#)
             .map { .init(kind: .person, name: unread(String($0.output.1)), url: "https://discord.com" + $0.output.2) }
     }
-    /// `link "design (text channel), Private Channel" [ref_9] href="/channels/1/2"`
+    /// `button "TEAM (category)" [ref_8]` and under it `link "design (text channel), Private Channel" [ref_9] href="/channels/1/2"`
     nonisolated static func channels(in page: String, server: String) -> [Profile.Chat] {
-        var seen = Set<String>()
-        return page.matches(of: #/link "([^"\n]+?) \((?:text|announcement|forum) channel\)[^"\n]*" \[ref_\d+\] href="(?:https:\/\/discord\.com)?(\/channels\/\d+\/\d+)"/#)
-            .map { .init(kind: .channel, name: unread(String($0.output.1)), url: "https://discord.com" + $0.output.2, server: server) }.filter { seen.insert($0.url).inserted }
+        var seen = Set<String>(), group: String?, out: [Profile.Chat] = []
+        for l in page.components(separatedBy: "\n") {
+            if let m = l.firstMatch(of: #/button "([^"]+?) \(category\)/#) { group = String(m.output.1) }
+            guard let m = l.firstMatch(of: #/link "([^"]+?) \((?!voice|stage)[a-z ]+ channel\)[^"]*" \[ref_\d+\] href="(?:https:\/\/discord\.com)?(\/channels\/\d+\/\d+)"/#), seen.insert(String(m.output.2)).inserted else { continue }
+            out.append(.init(kind: .channel, name: unread(String(m.output.1)), url: "https://discord.com" + m.output.2, server: server, group: group))
+        }
+        return out
     }
+    nonisolated static func categories(in page: String) -> [(name: String, ref: String)] { page.matches(of: #/button "([^"\n]+?) \(category\)[^"\n]*" \[(ref_\d+)\]/#).map { (String($0.output.1), String($0.output.2)) } }
     /// The servers on the left have no address, only a row and, right under it, a name.
     nonisolated static func servers(in page: String) -> [(name: String, ref: String)] {
         let lines = page.components(separatedBy: "\n")
@@ -234,6 +313,8 @@ final class ChromeLink: @unchecked Sendable {
     }
     nonisolated static func address(of tab: Int, in t: String) -> String? { t.components(separatedBy: "\n").first { $0.contains("\(tab)") && $0.contains("http") }.flatMap { $0.matches(of: #/https?:\/\/[^\s")]+/#).last.map { String($0.output) } } }
     func page(_ tab: Int, all: Bool) async -> String { await tool("read_page", ["tabId": tab, "filter": all ? "all" : "interactive", "max_chars": 300_000, "depth": 90]) ?? "" }
+    /// The list on the left side of Discord.
+    func scroll(_ tab: Int, down: Bool, _ n: Int) async { _ = await tool("computer", ["action": "scroll", "coordinate": [140, 400], "scroll_direction": down ? "down" : "up", "scroll_amount": n, "tabId": tab]) }
     func key(_ tab: Int, _ k: String) async { _ = await tool("computer", ["action": "key", "text": k, "tabId": tab]) }
     func click(_ tab: Int, _ ref: String) async { _ = await tool("computer", ["action": "left_click", "tabId": tab, "ref": ref]) }
     func shut(_ tab: Int) async { _ = await tool("tabs_close_mcp", ["tabId": tab]) }

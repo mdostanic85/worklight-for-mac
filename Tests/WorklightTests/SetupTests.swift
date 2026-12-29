@@ -45,6 +45,15 @@ private let server = """
     #expect(ChromeLink.address(of: 7, in: "- Available tabs:\n  • tabId 7: \"Discord\" (\"https://discord.com/login\")") == "https://discord.com/login")
 }
 
+@Test func channelsComeWithTheirCategory() {
+    let page = " button \"TEAM (category)\" [ref_1]\n  link \"general (text channel)\" [ref_2] href=\"/channels/1/11\"\n  link \"Lounge (voice channel)\" [ref_3] href=\"/channels/1/12\"\n button \"Orion (category)\" [ref_4]\n  link \"unread, ideas (forum channel)\" [ref_5] href=\"/channels/1/13\""
+    let l = DiscordSetup.channels(in: page, server: "Nordvik")
+    #expect(l.map(\.name) == ["general", "ideas"] && l.map(\.group) == ["TEAM", "Orion"] && DiscordSetup.categories(in: page).map(\.ref) == ["ref_1", "ref_4"])
+    var all = l; all[0].why = "Your role"; all.append(.init(kind: .channel, name: "far", url: "u", server: "Other", on: true)); all.append(.init(kind: .channel, name: "off", url: "v", server: "Other"))
+    #expect(ChatPicker.shown(all, .channel, server: "Nordvik", search: "").map(\.name) == ["general", "ideas", "far"] && ChatPicker.shown(all, .channel, server: "Nordvik", search: "ORION").map(\.name) == ["ideas"])
+    #expect(ChatPicker.parts(ChatPicker.shown(all, .channel, server: "Nordvik", search: ""), server: "Nordvik").map(\.title) == ["Suggested for you", "Orion", "From Other"])
+}
+
 @Test func suggestionsComeFromNames() {
     let team = [("Ana Markovic", "You share 6 tickets"), ("Ivan Horvat", "Your lead"), ("Ivan Petrov", "QA"), ("Marko Ilic", "Developer")]
     #expect(Suggest.person("Ana Marković", team) == "You share 6 tickets" && Suggest.person("ivanhorvat", team) == "Your lead")
@@ -136,4 +145,38 @@ private let server = """
     #expect(DirectSend.same("Hey, first line Second 🎄", "Hey, *first* line\nSecond 🎄") && !DirectSend.same("Hey", "Hey you") && !DirectSend.same("Something of mine", "Hey"))
     let long = "Hello Ana, the new screens are in Figma and they are ready for you to check today."
     #expect(DirectSend.same(long.replacingOccurrences(of: "ready", with: "read"), long) && !DirectSend.same(String(long.prefix(50)), long))
+}
+
+// Updates.
+
+private func feed(_ change: (inout [String: Any]) -> Void = { _ in }) -> Data {
+    var o: [String: Any] = ["tag_name": "v1.10", "draft": false, "prerelease": false, "assets": [["name": "Worklight.zip", "digest": "sha256:" + String(repeating: "a", count: 64), "browser_download_url": Release.files + "v1.10/Worklight.zip"]]]
+    change(&o); return try! JSONSerialization.data(withJSONObject: o)
+}
+@Test func releasesAreReadStrictly() {
+    #expect(Release.read(feed())?.version == "1.10")
+    #expect(Release.read(feed { $0["draft"] = true }) == nil && Release.read(feed { $0["prerelease"] = true }) == nil && Release.read(feed { $0["tag_name"] = "v1; rm" }) == nil && Release.read(Data("x".utf8)) == nil)
+    let sum = "sha256:" + String(repeating: "a", count: 64)
+    #expect(Release.read(feed { $0["assets"] = [["name": "Worklight.zip", "browser_download_url": Release.files + "v1.10/Worklight.zip"]] }) == nil)
+    for bad in ["https://evil.example.com/Worklight.zip", Release.files + "../../../other/Worklight.zip"] { #expect(Release.read(feed { $0["assets"] = [["name": "Worklight.zip", "digest": sum, "browser_download_url": bad]] }) == nil) }
+}
+@Test func versionsCompareAsNumbers() {
+    #expect(Release.newer("1.10", than: "1.9") && Release.newer("2", than: "1.9.9") && Release.newer("1.7.3", than: "1.7.2"))
+    #expect(!Release.newer("1.8.0", than: "1.8") && !Release.newer("1.7.2", than: "1.8") && !Release.newer("1.8", than: "1.8"))
+}
+@Test func updateNeedsARealPlace() {
+    #expect(Release.blocked(URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/1/d/Worklight.app")) == .place && Release.blocked(URL(fileURLWithPath: "/Volumes/Worklight/Worklight.app")) == .place && Release.blocked(URL(fileURLWithPath: "/tmp/debug")) == .place)
+}
+
+// PostHog from the Claude account has another name than the one added in Claude Code. Both may only read in a brief.
+@Test func postHogFromTheAccountReads() {
+    func d(_ c: String, _ t: String = "mcp__claude_ai_PostHog__exec") -> Policy.Decision { Policy.decide(tool: t, input: ["command": c], folder: URL(fileURLWithPath: "/tmp/x"), mayWriteBrief: true) }
+    for t in ["mcp__claude_ai_PostHog__exec", "mcp__posthog__exec"] {
+        #expect(d("call execute-sql {\"query\":\"select created_at, updated_at from events\"}", t) == .allow && d("info insight-create", t) == .allow && d("call query-trends {}", t) == .allow)
+        for c in ["call insight-delete 4", "call feature-flag-partial-update {\"id\":1}", "call agent-feedback {}", "", "delete all"] { if case .ask = d(c, t) {} else { Issue.record("\(c) must not run by itself") } }
+    }
+}
+
+@Test @MainActor func addedChatsStayApart() {
+    #expect(ChatPicker.noName("https://discord.com/channels/1/991234") != ChatPicker.noName("https://discord.com/channels/1/995678"))
 }

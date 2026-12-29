@@ -21,6 +21,7 @@ struct Root: View {
             Asking()
             if let e = store.explain { ExplainModal(e: e).transition(.opacity) }
             if store.showAway { AwayModal().transition(.opacity) }
+            if store.showChats { ChatsModal().transition(.opacity) }
             if store.picture != nil { PictureModal().transition(.opacity) }
             if let d = store.drop { GeometryReader { g in DropList(open: d, room: g.size).id(d.id) }.transition(.opacity) }
             WindowDots()

@@ -34,7 +34,7 @@ extension Store {
     @discardableResult func addFolder(_ path: String? = nil) -> WorkFolder? {
         var path = path
         if path == nil {
-            let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = false; p.prompt = "Choose"; p.message = "Choose the folder of your prototype or code. Claude may change files only there."
+            let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Choose"; p.message = "Choose the folder of your prototype or code, or make a new one. Claude may change files only there."
             guard p.runModal() == .OK else { return nil }
             path = p.url?.path
         }
@@ -63,7 +63,7 @@ struct FolderRow: View {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) { Text("Prototype or code").font(F.head(17, .semibold)); Text(mine.isEmpty ? "Optional. Claude changes files only in the folder you choose." : "Claude may change files only here.").font(F.text(14)).foregroundStyle(C.mist) }.fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Dropdown(title: "Folder", items: known.filter { !mine.contains($0) }.map { .init(id: $0.path, label: $0.name) } + [.init(id: Self.other, label: "Another folder", icon: "folder")], chosen: "", label: mine.isEmpty ? "Choose" : "Add", most: 28) { id in
+                Dropdown(title: "Folder", items: known.filter { !mine.contains($0) }.map { .init(id: $0.path, label: $0.name) } + [.init(id: Self.other, label: "Another or a new folder", icon: "folder")], chosen: "", label: mine.isEmpty ? "Choose" : "Add", most: 28) { id in
                     store.addFolder(id == Self.other ? nil : id); withAnimation(.morph) { mine = Profile.current.folders ?? [] }
                 }
             }.frame(minHeight: 70)
