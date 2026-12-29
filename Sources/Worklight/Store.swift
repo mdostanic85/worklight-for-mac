@@ -58,6 +58,8 @@ final class Store {
     var putAway = Set<String>()
     var toast: String?
     var banner: Banner?
+    /// The person stopped a sync a moment ago. The ring says so.
+    var syncStopped = false
     var explain: Explanation?
     /// The window with everybody who is away.
     var showAway = false
@@ -311,6 +313,8 @@ final class Store {
     }
 
     func stop(_ job: Job) { job.run?.stop(); end(job); restore(job); if job.task != nil { worked(job, .stopped) } else if job.kind == .send { sentOrNot(job, .stopped) } }
+
+    func stopSync(_ job: Job) { withAnimation(.morph) { syncStopped = true }; stop(job) }
 
     func end(_ job: Job) { DiscordGate.shared.leave(job.id.uuidString); if let a = job.awake { ProcessInfo.processInfo.endActivity(a); job.awake = nil }; withAnimation(.spring(response: 0.259, dampingFraction: 0.84)) { jobs.removeAll { $0.id == job.id }; light += 1 } }
 

@@ -105,6 +105,9 @@ import SwiftUI
             try? workLog(s).write(to: Config.support.appendingPathComponent("work.txt"), atomically: true, encoding: .utf8)
         case "sync": s.read(.sync)
         case "pretend": s.pretendSync()
+        case "stopsync": if let j = s.reader { s.stopSync(j) }
+        case "asksync": if let j = s.reader { j.asks = [.init(request: "t", input: [:], questions: [Question(text: "Test?", options: [])], permission: false)] }
+        case "writesync": if let j = s.reader { withAnimation(.morph) { j.writing = true } }
         case "hold": let j = Job(.sync, lines: Source.allCases.map { .init(id: $0.rawValue, title: $0.rawValue, titleSr: $0.rawValue, mark: .waiting) }); j.mark("Jira", .done); j.mark("Granola", .reading); withAnimation(.smooth) { s.jobs.append(j) }
         case "click": // a click at a point from the top left, sent to the window itself, so the pointer does not move
             let p = v.split(separator: " ").compactMap { Double($0) }

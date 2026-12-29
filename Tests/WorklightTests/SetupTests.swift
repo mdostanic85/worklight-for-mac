@@ -180,3 +180,13 @@ private func feed(_ change: (inout [String: Any]) -> Void = { _ in }) -> Data {
 @Test @MainActor func addedChatsStayApart() {
     #expect(ChatPicker.noName("https://discord.com/channels/1/991234") != ChatPicker.noName("https://discord.com/channels/1/995678"))
 }
+
+// The wings of the sync never cover the project or the pages.
+@Test @MainActor func wingsFitTheBar() {
+    let large = SyncWings.room(bar: 1680, left: 520, name: 140, right: 1180, running: true)
+    #expect(large.half == SyncWings.half && !large.hides)
+    let small = SyncWings.room(bar: 1160, left: 465, name: 148, right: 749, running: true)
+    #expect(small.hides && small.half == 155 && 580 - small.half > 465 - 148 && 580 + small.half < 749)
+    #expect(!SyncWings.room(bar: 1160, left: 465, name: 148, right: 749, running: false).hides)
+    #expect(SyncWings.room(bar: 900, left: 460, name: 100, right: 500, running: true).half == SyncWings.ring)
+}

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The page before there is any brief. The right column shows what is read now, so here stands only what the person needs to know.
+/// The page before there is any brief. The open ring in the top bar shows what is read now, so here stands only what the person needs to know.
 struct FirstBrief: View {
     var working: Bool
     @Environment(Store.self) private var store

@@ -95,17 +95,34 @@ struct TopBar: View {
     var wide: Bool
     @Environment(Store.self) private var store
     @Namespace private var line
+    @State private var bar: CGFloat = 0
+    @State private var name: CGFloat = 0
+    @State private var projects: CGFloat = 0
+    @State private var pages: CGFloat = 0
+    private static let logo: CGFloat = 106
+    /// Where the things on the left end and the pages start, from what each of them needs. So the wings of the sync never cover them.
+    private var room: (half: CGFloat, hides: Bool) {
+        let gap: CGFloat = wide ? 46 : 28
+        return SyncWings.room(bar: bar, left: Measures.edge + Self.logo + name + (store.page == .settings ? 0 : gap + (wide ? -26 : -12) + projects), name: name, right: bar - Measures.edge - pages, running: store.reader != nil)
+    }
     var body: some View {
+        let room = room
         HStack(spacing: wide ? 46 : 28) {
-            HStack(spacing: 16) { // the logo, a fine line and who this version is for
+            HStack(spacing: 0) { // the logo, a fine line and who this version is for
                 if let l = Logo.image { Image(nsImage: l).resizable().scaledToFit().frame(width: 106, height: 37).opacity(Intro.shared.landed ? 1 : 0).accessibilityLabel("Worklight") }
-                Rectangle().fill(C.line.opacity(0.3)).frame(width: 1, height: 26).accessibilityHidden(true)
-                Text(Config.own ? (Profile.current.role ?? .other).title : store.L(Config.edition.en, Config.edition.sr)).font(F.head(17)).foregroundStyle(C.mist).fixedSize()
+                HStack(spacing: 16) {
+                    Rectangle().fill(C.line.opacity(0.3)).frame(width: 1, height: 26).accessibilityHidden(true)
+                    Text(Config.own ? (Profile.current.role ?? .other).title : store.L(Config.edition.en, Config.edition.sr)).font(F.head(17)).foregroundStyle(C.mist).fixedSize()
+                }
+                .padding(.leading, 16).fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { name = $0 }
+                // In a small window it steps aside while a sync runs.
+                .frame(width: room.hides ? 0 : nil, alignment: .leading).clipped().opacity(room.hides ? 0 : 1)
             }
             .accessibilityElement(children: .combine).appear(.row, 0.15)
             // The project stands before the pages, because it changes what all of them show.
-            if store.page != .settings { ProjectSwitcher(wide: wide).padding(.leading, wide ? -26 : -12).appear(.row, 0.2) }
+            if store.page != .settings { ProjectSwitcher(wide: wide).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { projects = $0 }.padding(.leading, wide ? -26 : -12).appear(.row, 0.2) }
             Spacer(minLength: 12)
+            HStack(spacing: wide ? 46 : 28) {
             item(.today, store.L("Tasks", "Zadaci"), 0.25)
             item(.strategy, store.L("Strategy", "Strategija"), 0.32)
             item(.context, store.L("Context", "Kontekst"), 0.39)
@@ -114,9 +131,12 @@ struct TopBar: View {
             Button { store.showSettings(!on) } label: { Hover { over in Image(systemName: "gearshape").font(.system(size: 17, weight: .medium)).foregroundStyle(on || over ? .white : Color(0xAEB8CA)).rotationEffect(.degrees(on || over ? 40 : 0)).frame(width: 24, height: 64).contentShape(Rectangle()) } }
                 .overlay(alignment: .bottom) { if on { Capsule().fill(C.logo).frame(height: 3).shadow(color: Color(0x8282FF, 0.7), radius: 7).matchedGeometryEffect(id: "line", in: line) } }
                 .buttonStyle(Bare()).appear(.row, 0.53).help(store.L("Settings", "Podešavanja")).accessibilityLabel(store.L("Settings", "Podešavanja")).accessibilityAddTraits(on ? .isSelected : [])
+            }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pages = $0 }
         }
         .padding(.horizontal, Measures.edge).frame(height: 64).glass(32)
-        .overlay { SyncRing(wide: wide).appear(.grow, 0.1) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar = $0 }
+        .animation(.morph, value: room.hides)
+        .overlay { SyncRing(wide: wide, half: room.half).appear(.grow, 0.1) }
     }
 
     private func item(_ p: Page, _ title: String, _ delay: Double) -> some View {
@@ -152,34 +172,33 @@ struct WindowDots: View {
     }
 }
 
-/// The sync, as a small ring in the middle of the bar. A click starts or stops it.
+/// The sync, as a small ring in the middle of the bar. A click starts or stops it. While it runs, the ring opens its wings (`SyncWings`).
 struct SyncRing: View {
-    var wide: Bool
+    var wide: Bool, half = SyncWings.half
     @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var over = false
 
     var body: some View {
-        let job = store.reader, n = job?.readCount ?? 0, all = max(1, job?.lines.count ?? 8), lit = n * 8 / all, fresh = store.showChanges && job == nil, ready = store.banner != nil && job == nil
-        Button { if let job { store.stop(job) } else { store.sync() } } label: {
+        let job = store.reader, n = job?.readCount ?? 0, all = max(1, job?.lines.count ?? 8), lit = n * 8 / all, ready = store.banner != nil && job == nil, halted = store.syncStopped && job == nil && !ready, fresh = store.showChanges && job == nil && !halted
+        Button { if let job { store.stopSync(job) } else { store.sync() } } label: {
             ZStack {
-                Circle().fill(Color(0x070910)).frame(width: 94, height: 94).overlay { Circle().strokeBorder(LinearGradient(colors: [Color(0xE1EBFF, 0.36), Color(0xE1EBFF, 0.1)], startPoint: .top, endPoint: .bottom)) }
+                Circle().fill(Color(0x070910)).frame(width: 94, height: 94).overlay { Circle().strokeBorder(LinearGradient(colors: [Color(0xE1EBFF, 0.36), Color(0xE1EBFF, 0.1)], startPoint: .top, endPoint: .bottom)).opacity(job == nil ? 1 : 0) }
+                    .overlay { Circle().strokeBorder(Color(0x67F0FF, 0.5)).opacity(job == nil ? 0 : 1) }
                 WorkLight(shape: .ring, on: job != nil && job?.ask == nil, still: still, lit: lit).frame(width: 84, height: 84)
-                Ring(lit: job == nil ? 8 : lit, working: job != nil, size: 76).rotationEffect(.degrees(over && !still ? 30 : 0))
+                Ring(lit: halted ? 0 : job == nil ? 8 : lit, working: job != nil, size: 76).rotationEffect(.degrees(over && job == nil && !still ? 30 : 0))
                 Group {
-                    if ready { Mark(mark: .done, size: 30).transition(.scale(scale: 0.2).combined(with: .opacity)) }
-                    else if job?.ask != nil { Image(systemName: "questionmark").font(.system(size: 22, weight: .semibold)).foregroundStyle(C.amber) }
+                    if let job { working(job) }
+                    else if ready { word(store.L("Done", "Gotovo"), C.mint) { Image(systemName: "checkmark").font(.system(size: 19, weight: .bold)).foregroundStyle(C.mint) } }
+                    else if halted { word(store.L("Stopped", "Prekinuto"), C.amber) { Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(C.amber) } }
                     else {
-                        // The number, and under it what a click does. Under the pointer the number turns into the sign for it.
-                        VStack(spacing: -2) {
-                            ZStack {
-                                Text(job != nil ? "\(n)/\(all)" : fresh ? "\(store.changes.count)" : stamp).font(F.head(stamp.count > 5 && job == nil && !fresh ? 13 : 16, .semibold)).monospacedDigit().contentTransition(.numericText()).opacity(over ? 0 : 1).scaleEffect(over ? 0.6 : 1)
-                                Image(systemName: job == nil ? "arrow.clockwise" : "stop.fill").font(.system(size: job == nil ? 16 : 13, weight: .semibold)).opacity(over ? 1 : 0).scaleEffect(over ? 1 : 0.5)
-                            }.frame(height: 22)
-                            Text(job == nil ? "Sync" : "Stop").font(F.head(12, .semibold)).foregroundStyle(over ? C.ink : C.lilac)
+                        // The time, and under it what a click does. Under the pointer the time turns into the sign for it.
+                        word("Sync", over ? C.ink : C.lilac) {
+                            Text(fresh ? "\(store.changes.count)" : stamp).font(F.head(stamp.count > 5 && !fresh ? 13 : 16, .semibold)).monospacedDigit().contentTransition(.numericText()).opacity(over ? 0 : 1).scaleEffect(over ? 0.6 : 1)
+                            Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold)).opacity(over ? 1 : 0).scaleEffect(over ? 1 : 0.5)
                         }
                     }
-                }
+                }.transition(.scale(scale: 0.7).combined(with: .opacity))
             }
             .foregroundStyle(C.ink).frame(width: 94, height: 94).contentShape(Circle())
         }
@@ -188,15 +207,28 @@ struct SyncRing: View {
         .help(job != nil ? store.L("Stop the sync", "Zaustavi sinhronizaciju") : store.L("Last sync: \(stamp). Click to read your sources again.", "Poslednja sinhronizacija: \(stamp). Klikni da se izvori ponovo pročitaju."))
         .accessibilityLabel(job != nil ? store.L("Stop the sync", "Zaustavi sinhronizaciju") : store.isOld ? store.L("Make today's brief", "Napravi brief") : store.L("Sync now", "Sinhronizuj sada")).accessibilityValue(store.L("Last sync \(stamp)", "Poslednji put \(stamp)"))
         .overlay(alignment: .leading) { hint(job, fresh, ready).fixedSize(horizontal: false, vertical: true).frame(width: wide ? 230 : 116, alignment: .leading).offset(x: 108).allowsHitTesting(false) }
-        // The progress stands in the right column, so it never covers a task. The settings have no such column, and there only a question or the end shows here.
-        .overlay(alignment: .top) { if store.page == .settings { SyncCard(job: job?.ask == nil ? nil : job).fixedSize().offset(y: 104) } }
+        .background { SyncWings(job: job, half: half).animation(.grow, value: job == nil) }
+        .task(id: store.syncStopped) { if store.syncStopped { try? await Task.sleep(for: .seconds(2.2)); if !Task.isCancelled { withAnimation(.morph) { store.syncStopped = false } } } }
         .task(id: store.banner) {
             guard let b = store.banner else { return }
             AccessibilityNotification.Announcement(b.title + ". " + b.text).post()
-            try? await Task.sleep(for: .seconds(6.2))
+            try? await Task.sleep(for: .seconds(3.2))
             if !Task.isCancelled { withAnimation(.smooth(duration: 0.21)) { store.banner = nil } }
         }
     }
+
+    /// While Claude works: the source that is read now, and that a click stops it.
+    private func working(_ job: Job) -> some View {
+        word("Stop", over ? C.ink : C.lilac) {
+            Group {
+                if job.ask != nil { Image(systemName: "questionmark").font(.system(size: 19, weight: .semibold)).foregroundStyle(C.amber) }
+                else if let s = SyncWings.now(job, store).source { s.icon.resizable().scaledToFit().frame(width: 19, height: 19).id(s).transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                else { Image(systemName: job.writing ? "pencil" : "tray.full").font(.system(size: 17, weight: .semibold)) }
+            }.opacity(over ? 0 : 1).scaleEffect(over ? 0.5 : 1)
+            Image(systemName: "stop.fill").font(.system(size: 15, weight: .semibold)).opacity(over ? 1 : 0).scaleEffect(over ? 1 : 0.5)
+        }
+    }
+    private func word<V: View>(_ t: String, _ c: Color, @ViewBuilder _ sign: () -> V) -> some View { VStack(spacing: -1) { ZStack { sign() }.frame(height: 23); Text(t).font(F.head(t.count > 7 ? 11 : 12, .semibold)).foregroundStyle(c).fixedSize() } }
 
     /// Two short lines beside the ring, only for an old brief and for news. What a click does stands in the ring itself.
     @ViewBuilder private func hint(_ job: Job?, _ fresh: Bool, _ ready: Bool) -> some View {
@@ -209,70 +241,6 @@ struct SyncRing: View {
     private static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
     private var last: Date? { store.local.lastSync ?? (try? FileManager.default.attributesOfItem(atPath: Config.folder.appendingPathComponent("data.js").path)[.modificationDate] as? Date) }
     private var stamp: String { guard let d = last else { return "–" }; return Calendar.current.isDateInToday(d) ? Self.clock.string(from: d) : d.formatted(.dateTime.day().month(.abbreviated)) }
-}
-
-/// While a sync runs: what Claude does now, which sources are read, and how long it takes. It is the first thing in the right column, small and still.
-/// It has the ring's colours: every source that is read lights up like the marks in the ring. In the settings it is a card under the ring.
-struct SyncCard: View {
-    var job: Job?
-    var aside = false
-    @Environment(\.measures) private var m
-    @Environment(Store.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            if let job {
-                TimelineView(.periodic(from: .now, by: 1)) { t in
-                    let s = max(0, Int(t.date.timeIntervalSince(job.started)))
-                    card {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(now(job)).font(F.head(17, .semibold)).foregroundStyle(job.ask == nil ? C.ink : C.amber).lineLimit(1).contentTransition(.opacity)
-                            Spacer(minLength: 0)
-                            Text("\(s / 60):" + String(format: "%02d", s % 60)).font(F.text(14)).foregroundStyle(C.mist).monospacedDigit()
-                        }
-                        HStack(spacing: 0) { ForEach(Array(job.lines.enumerated()), id: \.element.id) { i, l in if i > 0 { Spacer(minLength: 0) }; dot(l, Double(i) / 7) } }
-                        if job.ask != nil { Button(store.L("Answer", "Odgovori")) { withAnimation(.smooth(duration: 0.119)) { store.openQuestion(job) } }.buttonStyle(.link2) }
-                        else { Text(s < 600 ? store.L("It usually takes 5 to 10 minutes.", "Obično traje 5 do 10 minuta.") : store.L("It takes a bit longer than usual. Claude is still collecting your data.", "Traje malo duže nego obično. Claude još prikuplja podatke.")).font(F.text(13)).foregroundStyle(C.mist).fixedSize(horizontal: false, vertical: true) }
-                    }
-                }
-                .overlay { if !aside { WorkLight(shape: .edge(28), on: job.ask == nil, still: still).allowsHitTesting(false) } }
-                .transition(.scale(scale: 0.7, anchor: .top).combined(with: .opacity))
-            } else if let b = store.banner {
-                card { HStack(spacing: 12) { Mark(mark: .done, size: 24); VStack(alignment: .leading, spacing: 4) { Text(b.title).font(F.head(17, .semibold)).foregroundStyle(C.ink); Text(b.text).font(F.text(13)).foregroundStyle(C.mist) }; Spacer(minLength: 0) } }
-                    .transition(.scale(scale: 0.7, anchor: .top).combined(with: .opacity))
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
-        let v = VStack(alignment: .leading, spacing: 13) { content() }
-        if aside { v.padding(.horizontal, m.wide ? 32 : 24).padding(.vertical, 20).frame(maxWidth: .infinity, alignment: .leading).glass(32, .soft) }
-        else { v.padding(.horizontal, 22).padding(.vertical, 17).frame(width: m.wide ? 370 : 340, alignment: .leading).glass(28, .float) }
-    }
-
-    /// What happens now, in a few words. When only a few sources are left, their names say what the sync waits for.
-    private func now(_ j: Job) -> String {
-        if j.ask != nil { return store.L("Claude waits for your answer", "Claude čeka tvoj odgovor") }
-        if j.writing { return j.kind == .build ? store.L("Writing today's brief", "Pišem današnji brief") : store.L("Writing down what is new", "Upisujem šta je novo") }
-        if let l = j.lines.last(where: { $0.mark == .reading }) { return store.L("Reading \(l.title)", "Čitam: \(l.titleSr)") }
-        let left = j.lines.filter { $0.mark == .waiting }
-        if left.isEmpty { return store.L("Checking what is done", "Proveravam šta je završeno") }
-        return left.count < 3 ? store.L("Still to read: ", "Još da pročitam: ") + left.map { store.sr ? $0.titleSr : $0.title }.joined(separator: ", ") : store.L("Reading your sources", "Čitam tvoje izvore")
-    }
-
-    private func dot(_ l: Job.Line, _ k: Double) -> some View {
-        let done = l.mark == .done, on = done || l.mark == .reading, color = l.mark == .failed ? C.coral : C.logoAt(k)
-        return ZStack {
-            Circle().fill(done ? color.opacity(0.42) : .white.opacity(0.06))
-            if l.mark == .failed { Circle().strokeBorder(color, lineWidth: 1.5) }
-            if l.mark == .reading { Spinner(size: 31) }
-            (Source(rawValue: l.id)?.icon ?? Image(systemName: "link")).resizable().scaledToFit().frame(width: 14, height: 14).foregroundStyle(on ? C.ink : C.mist.opacity(0.5))
-        }
-        .frame(width: 32, height: 32).animation(.smooth(duration: 0.28), value: l.mark)
-        .help(l.title + ": " + (done ? store.L("read", "pročitano") : l.mark == .reading ? store.L("reading now", "čita se") : l.mark == .failed ? store.L("could not be read", "nije moglo da se pročita") : store.L("not read yet", "još nije pročitano")))
-    }
 }
 
 // MARK: title

@@ -92,7 +92,6 @@ struct Widgets: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        if store.reader != nil || store.banner != nil { SyncCard(job: store.reader, aside: true) }
         if store.showChanges { whatChanged }
         ForEach(store.jobs.filter { $0.card != nil && (store.page != .today || store.span == .history || $0.card != store.shownCard?.id) && (store.page != .strategy || $0.kind != .check(store.proposal(in: view)?.id ?? "")) }) { background($0) }
         if store.brief != nil {

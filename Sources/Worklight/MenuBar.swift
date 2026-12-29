@@ -21,7 +21,7 @@ struct MenuBarPanel: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) { Text(store.brief?.dateLabel ?? "Worklight").font(F.head(18)); Text(status).font(F.text(13)).foregroundStyle(C.mist) }
                 Spacer()
-                if let j = store.reader { Button(store.L("Stop", "Zaustavi")) { store.stop(j) }.buttonStyle(.frost) } else { Button { store.sync() } label: { Label("Sync", systemImage: "arrow.clockwise") }.buttonStyle(.frost) }
+                if let j = store.reader { Button(store.L("Stop", "Zaustavi")) { store.stopSync(j) }.buttonStyle(.frost) } else { Button { store.sync() } label: { Label("Sync", systemImage: "arrow.clockwise") }.buttonStyle(.frost) }
             }.padding(.bottom, 12)
             ForEach(store.jobs) { j in
                 line
