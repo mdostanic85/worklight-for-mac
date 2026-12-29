@@ -233,7 +233,8 @@ final class ChromeLink: @unchecked Sendable {
         return Self.address(of: tab, in: t)
     }
     nonisolated static func address(of tab: Int, in t: String) -> String? { t.components(separatedBy: "\n").first { $0.contains("\(tab)") && $0.contains("http") }.flatMap { $0.matches(of: #/https?:\/\/[^\s")]+/#).last.map { String($0.output) } } }
-    func page(_ tab: Int, all: Bool) async -> String { await tool("read_page", ["tabId": tab, "filter": all ? "all" : "interactive", "max_chars": 200_000]) ?? "" }
+    func page(_ tab: Int, all: Bool) async -> String { await tool("read_page", ["tabId": tab, "filter": all ? "all" : "interactive", "max_chars": 300_000, "depth": 90]) ?? "" }
+    func key(_ tab: Int, _ k: String) async { _ = await tool("computer", ["action": "key", "text": k, "tabId": tab]) }
     func click(_ tab: Int, _ ref: String) async { _ = await tool("computer", ["action": "left_click", "tabId": tab, "ref": ref]) }
     func shut(_ tab: Int) async { _ = await tool("tabs_close_mcp", ["tabId": tab]) }
 }

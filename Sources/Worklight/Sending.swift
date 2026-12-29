@@ -70,6 +70,8 @@ final class Outgoing {
     let to: String, url: String?, first: String
     var text: String
     var state = State.draft
+    /// Another job reads Discord, so this message goes right after it.
+    var waits = false
     @ObservationIgnored var pause: Task<Void, Never>?
     @ObservationIgnored var gate: SendGate?
     @ObservationIgnored var done: () -> Void = {}
@@ -83,7 +85,7 @@ final class Outgoing {
 }
 
 extension Store {
-    static let undoSeconds = 5
+    static let undoSeconds = 3
 
     /// The message of a step or of a result. A new text from Claude starts a new draft, but a draft that somebody changed or sent stays.
     func outgoing(_ key: String, to: String, url: String?, text: String) -> Outgoing {
@@ -93,7 +95,7 @@ extension Store {
         return o
     }
 
-    /// Five seconds to take it back, and then it goes.
+    /// Three seconds to take it back, and then it goes.
     func send(_ o: Outgoing) {
         guard !o.busy, !o.isSent, o.place != nil, !o.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         withAnimation(.smooth(duration: 0.175)) { o.state = .waiting }
@@ -108,6 +110,21 @@ extension Store {
     private func sendNow(_ o: Outgoing) {
         guard let place = o.place else { return }
         let text = o.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case .discord(let url) = place else { return sendWithClaude(o, place, text) }
+        withAnimation(.smooth(duration: 0.175)) { o.state = .sending; o.waits = false }
+        Task {
+            let r = await DirectSend.discord(url, text) { w in withAnimation(.smooth(duration: 0.175)) { o.waits = w } }
+            o.waits = false
+            switch r {
+            case .notStarted: Chrome.ready(); sendWithClaude(o, place, text) // Chrome or its extension was not ready
+            case .sent: ended(o, .sent(Date()))
+            case .failed(let why): ended(o, .failed(why))
+            case .unclear: ended(o, .unclear)
+            }
+        }
+    }
+
+    private func sendWithClaude(_ o: Outgoing, _ place: SendPlace, _ text: String) {
         o.gate = SendGate(place: place, text: text)
         withAnimation(.smooth(duration: 0.175)) { o.state = .sending }
         let job = Job(.send, lines: []); job.outgoing = o
@@ -151,6 +168,10 @@ extension Store {
             let why = (sr ? r["why_sr"] : r["why"]) as? String ?? ""
             state = ok && went ? .sent(Date()) : went ? .unclear : .failed(why.isEmpty ? L("It was not sent.", "Nije poslato.") : why)
         }
+        ended(o, state)
+    }
+
+    private func ended(_ o: Outgoing, _ state: Outgoing.State) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) { o.state = state; light += 1 }
         let who = o.to.isEmpty ? o.place?.name ?? "" : o.to
         switch state {
@@ -241,7 +262,7 @@ struct DraftView: View {
                 Spinner(size: 16); Text(store.L("Sends in a few seconds", "Šalje se za nekoliko sekundi")).font(F.text(15)).foregroundStyle(C.ink)
                 Button(store.L("Undo", "Opozovi")) { store.undoSend(o) }.buttonStyle(.frost)
             }.frame(minHeight: 44)
-        case .sending: HStack(spacing: 14) { Spinner(size: 16); Text(store.L("Sending to \(o.place?.name ?? "")", "Šaljem: \(o.place?.name ?? "")")).font(F.text(15)).foregroundStyle(C.ink) }.frame(minHeight: 44)
+        case .sending: HStack(spacing: 14) { Spinner(size: 16); Text(o.waits ? store.L("Worklight reads Discord now. The message goes right after that.", "Worklight sada čita Discord. Poruka ide odmah posle toga.") : store.L("Sending to \(o.place?.name ?? "")", "Šaljem: \(o.place?.name ?? "")")).font(F.text(15)).foregroundStyle(C.ink) }.frame(minHeight: 44)
         case .sent(let at): HStack(spacing: 10) { Mark(mark: .done, size: 18); Text(store.L("Sent at ", "Poslato u ") + at.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().locale(Locale(identifier: "en_GB")))).font(F.head(15, .semibold)).foregroundStyle(C.mint) }.frame(minHeight: 32)
         }
     }

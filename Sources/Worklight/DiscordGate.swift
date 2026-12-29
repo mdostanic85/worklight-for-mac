@@ -32,6 +32,10 @@ struct DiscordGate {
         return nil
     }
 
+    /// A job has Discord tabs open, or opened one only a moment ago.
+    var busy: Bool { !tabs.isEmpty && Date().timeIntervalSince(last) < 180 }
+    var opening: Bool { !tabs.isEmpty && Date().timeIntervalSince(last) < 8 }
+
     mutating func leave(_ who: String) { if owner == who { tabs = []; owner = "" } }
     @MainActor static var shared = DiscordGate()
 }

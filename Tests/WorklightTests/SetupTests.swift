@@ -123,3 +123,17 @@ private let server = """
     #expect(Store.figmaComment("mcp__figma-console__figma_call", ["tool": "figma_post_comment", "arguments": "{\"message\":\"Hi\"}"]) == "Hi" && Store.figmaComment("mcp__figma-console__figma_delete_comment", ["comment_id": "1"]) == nil && Store.figmaComment("mcp__figma-console__figma_post_comment", ["message": "x", "reply_to_comment_id": "1"]) == nil)
     #expect(QuestionModal.parts("Option A (recommended)").text == "Option A" && QuestionModal.parts("Opcija A (preporuka)").best && !QuestionModal.parts("Phone (375 wide)").best)
 }
+
+@Test func theMessageBoxOfDiscordIsRead() {
+    let page = { (t: String) in " main [ref_1]\n  textbox \"Message @Ana Markovic\" [ref_9]\n\(t)  button \"Send a gift\" [ref_10]\n" }
+    #expect(DirectSend.box(in: page("")).state == .empty && DirectSend.box(in: page("")).ref == "ref_9" && DirectSend.box(in: "textbox \"Search\" [ref_2]").state == .missing)
+    let full = DirectSend.box(in: page("   generic \"Hey, first line\" [ref_11]\n   generic \"Second 🎄\" [ref_12]\n")).state
+    #expect(full == .holds("Hey, first line Second 🎄"))
+    // As Discord showed it on 29 Dec 2026.
+    let real = DirectSend.box(in: page("   generic \"Test of Worklight, not sent.\" [ref_629]\n   generic \"Second line\" [ref_630]\n   image \":christmas_tree:\" [ref_631]\n   generic \":christmas_tree:\" [ref_632]\n   generic \"bold\" [ref_633]\n")).state
+    guard case .holds(let t) = real else { Issue.record("empty"); return }
+    #expect(DirectSend.same(t, "Test of Worklight, not sent.\nSecond line 🎄 *bold*") && DirectSend.box(in: page("   image \":smile:\" [ref_1]\n   generic \":smile:\" [ref_2]\n")).state == .holds(""))
+    #expect(DirectSend.same("Hey, first line Second 🎄", "Hey, *first* line\nSecond 🎄") && !DirectSend.same("Hey", "Hey you") && !DirectSend.same("Something of mine", "Hey"))
+    let long = "Hello Ana, the new screens are in Figma and they are ready for you to check today."
+    #expect(DirectSend.same(long.replacingOccurrences(of: "ready", with: "read"), long) && !DirectSend.same(String(long.prefix(50)), long))
+}
