@@ -1,0 +1,11 @@
+# Built files
+.build/
+dist/
+*.app/
+node_modules/
+
+# Secrets and local settings
+.env*
+.vercel/
+
+.DS_Store

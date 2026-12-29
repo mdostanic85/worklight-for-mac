@@ -1,0 +1,48 @@
+Worklight License
+
+Copyright (c) 2026 Milos Dostanic. All rights reserved.
+
+"Worklight" means the app, its source code, its design, its texts and its
+documentation in this repository. "The Author" is Milos Dostanic, who made it.
+
+1. Ownership
+   Worklight belongs to the Author. This license gives a right to use it. It
+   does not transfer or sell any part of it.
+
+2. Exclusive right to use
+   Space Inch has the exclusive right to use this version of Worklight, free of
+   charge, for its own internal work. Its employees, and contractors while they
+   work for Space Inch, may install and run it for that work. Exclusive means
+   that no other company or person receives a right to use this version. Space
+   Inch may not pass this right on to anyone else.
+
+3. What nobody may do
+   Without written permission from the Author, nobody, including Space Inch, may:
+   a) change Worklight or make other works based on it;
+   b) copy it, except to install it and to keep a backup;
+   c) publish it, share it or give it to others outside Space Inch;
+   d) sell, rent, lend or sublicense it, or offer it as a service or as a part
+      of another product, for money or for free;
+   e) remove or change the name of the Author or this license.
+
+4. Everybody else
+   Access to this repository or to a copy of Worklight gives no right to use it.
+
+5. Rights of the Author
+   The Author keeps every right that is not given in section 2. This includes
+   using and changing Worklight, and making, licensing and selling other
+   versions of it.
+
+6. Parts made by others
+   Fonts, icons and other parts made by others keep their own licenses. They are
+   listed in THIRD-PARTY-NOTICES.md. This license does not limit those rights.
+
+7. End of the right to use
+   The right in section 2 ends when Space Inch breaks this license and does not
+   correct it within 30 days after a written notice from the Author. After that,
+   all copies must be deleted.
+
+8. No warranty
+   WORKLIGHT IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED. TO THE EXTENT THAT THE LAW ALLOWS, THE AUTHOR IS NOT LIABLE FOR ANY
+   CLAIM, DAMAGE OR OTHER LIABILITY THAT COMES FROM WORKLIGHT OR ITS USE.
